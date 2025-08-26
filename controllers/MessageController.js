@@ -11,6 +11,14 @@ exports.getMessagesByChat = async (req, res) => {
       .populate("receiver", "name email")
       .populate("status", "name")
       .populate("chat", "users")
+      .populate("parentComment")
+      .populate({
+        path: "parentComment",
+        populate: {
+          path: "sender",
+          select: "_id name email"
+        }
+      })
       .sort({ createdAt: 1 });
 
     return res.status(200).json({ messages });

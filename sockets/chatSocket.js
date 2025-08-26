@@ -21,7 +21,7 @@ const registerChatSocket = (io, socket) => {
       socket.authenticated = true;
 
       console.log(`User authenticated: ${socket.userId}`);
-      
+
       if (callback) {
         callback({ success: true, userId: decoded.userId });
       } else {
@@ -29,7 +29,7 @@ const registerChatSocket = (io, socket) => {
       }
     } catch (error) {
       console.error("Authentication failed:", error.message);
-      
+
       if (callback) {
         callback({ success: false, error: "Invalid token" });
       } else {
@@ -204,11 +204,11 @@ const registerChatSocket = (io, socket) => {
     if (!socket.authenticated) return;
 
     socket.leave(chatId);
-    
+
     if (socket.userId) {
       await updateMessagesToDeliveredOnChatLeave(socket.userId, chatId);
     }
-    
+
     socket.currentChatId = null;
     console.log(`User ${socket.userId} left chat: ${chatId}`);
     socket.to(chatId).emit("userLeft", {
@@ -217,85 +217,105 @@ const registerChatSocket = (io, socket) => {
     });
   });
 
-socket.on("newMessage", async ({ chat, content }, callback) => {
-  try {
-    if (!socket.authenticated) {
-      return callback({ success: false, error: "Please authenticate first" });
-    }
+  socket.on("newMessage", async ({ chat, messageData, content }, callback) => {
+    try {
+      if (!socket.authenticated) {
+        return callback({ success: false, error: "Please authenticate first" });
+      }
 
-    if (!chat || !content?.trim()) {
-      return callback({ success: false, error: "Chat ID and content are required" });
-    }
+      if (!chat || !content?.trim()) {
+        return callback({ success: false, error: "Chat ID and content are required" });
+      }
 
-    const chatDoc = await Chat.findById(chat).populate("users", "_id name email");
-    if (!chatDoc) {
-      return callback({ success: false, error: "Chat not found" });
-    }
+      const chatDoc = await Chat.findById(chat).populate("users", "_id name email");
+      if (!chatDoc) {
+        return callback({ success: false, error: "Chat not found" });
+      }
 
-    const isUserInChat = chatDoc.users.some(u => u._id.toString() === socket.userId);
-    if (!isUserInChat) {
-      return callback({ success: false, error: "Unauthorized: User not in chat" });
-    }
+      const isUserInChat = chatDoc.users.some(u => u._id.toString() === socket.userId);
+      if (!isUserInChat) {
+        return callback({ success: false, error: "Unauthorized: User not in chat" });
+      }
 
-    const [defaultStatus, deliveredStatus] = await Promise.all([
-      Status.findOne({ name: "sent" }),
-      Status.findOne({ name: "delivered" })
-    ]);
+      const [defaultStatus, deliveredStatus] = await Promise.all([
+        Status.findOne({ name: "sent" }),
+        Status.findOne({ name: "delivered" })
+      ]);
 
-    if (!defaultStatus || !deliveredStatus) {
-      return callback({ success: false, error: "Required status documents not found" });
-    }
+      if (!defaultStatus || !deliveredStatus) {
+        return callback({ success: false, error: "Required status documents not found" });
+      }
 
-    const message = await Message.create({
-      sender: socket.userId,
-      userModel: "User",
-      chat,
-      content: content.trim(),
-      status: defaultStatus._id,
-    });
+      const messagePayload = {
+        sender: socket.userId,
+        userModel: "User",
+        chat,
+        isReply: !!messageData,
+        parentComment: messageData ? messageData._id : null,
+        content: content.trim(),
+        status: defaultStatus._id,
+      };
 
-    await Chat.findByIdAndUpdate(chat, { 
-      lastMessage: message._id,
-      updatedAt: new Date()
-    });
+      const message = await Message.create(messagePayload);
 
-    const populatedMessage = await Message.findById(message._id)
-      .populate("sender", "name email")
-      .populate("status", "name")
-      .populate({
-        path: "chat",
-        populate: {
-          path: "users",
-          select: "_id name email"
+      await Chat.findByIdAndUpdate(chat, {
+        lastMessage: message._id,
+        updatedAt: new Date()
+      });
+
+      const populatedMessage = await Message.findById(message._id)
+        .populate("sender", "name email")
+        .populate("status", "name")
+        .populate("parentComment")
+        .populate({path:"parentComment",
+          populate:{
+            path:"sender",
+            select:"_id name email"
+          }
+        })
+        .populate({
+          path: "chat",
+          populate: {
+            path: "users",
+            select: "_id name email"
+          }
+        });
+              console.log(JSON.stringify(populatedMessage));
+              
+      io.to(chat).emit("newMessage", populatedMessage);
+
+      chatDoc.users.forEach(user => {
+        io.to(user._id.toString()).emit("newMessage", populatedMessage);
+      });
+
+      chatDoc.users.forEach(user => {
+        if (user._id.toString() !== socket.userId) {
+          io.to(user._id.toString()).emit("newNotification", {
+            type: "message",
+            chatId: chat,
+            fromUser: populatedMessage.sender.name,
+            message: `${populatedMessage.sender.name} sent you a message`,
+            timestamp: new Date(),
+          });
         }
       });
 
-    io.to(chat).emit("newMessage", populatedMessage);
+      await checkAndUpdateDeliveryStatus(
+        io,
+        chatDoc.users,
+        socket.userId,
+        chat,
+        message._id,
+        deliveredStatus
+      );
 
-    chatDoc.users.forEach(user => {
-      io.to(user._id.toString()).emit("newMessage", populatedMessage);
-    });
+      callback({ success: true, message: populatedMessage });
 
-    chatDoc.users.forEach(user => {
-      if (user._id.toString() !== socket.userId) {
-        io.to(user._id.toString()).emit("newNotification", {
-          type: "message",
-          chatId: chat,
-          fromUser: populatedMessage.sender.name,
-          message: `${populatedMessage.sender.name} sent you a message`,
-          timestamp: new Date(),
-        });
-      }
-    });
-
-    await checkAndUpdateDeliveryStatus(io, chatDoc.users, socket.userId, chat, message._id, deliveredStatus);
-
-    callback({ success: true, message: populatedMessage });
-  } catch (err) {
-    console.error("Error in newMessage:", err);
-    callback({ success: false, error: err.message });
-  }
-});
+    } catch (err) {
+      console.error("Error in newMessage:", err);
+      callback({ success: false, error: err.message });
+    }
+  });
 
 
   socket.on("fetchSentMessages", async ({ chatId }, callback) => {
@@ -374,8 +394,8 @@ socket.on("newMessage", async ({ chat, content }, callback) => {
       console.error("Failed to update message status:", err);
     }
   });
- 
- 
+
+
   socket.on("disconnect", (reason) => {
     console.log(`User ${socket.userId || socket.id} disconnected: ${reason}`);
 
@@ -396,7 +416,7 @@ async function updateMessagesToDeliveredOnDashboard(userId) {
   try {
     const deliveredStatus = await Status.findOne({ name: "delivered" });
     const sentStatus = await Status.findOne({ name: "sent" });
-    
+
     if (!deliveredStatus || !sentStatus) return;
 
     const userChats = await Chat.find({ users: userId }).select("_id");
@@ -410,12 +430,12 @@ async function updateMessagesToDeliveredOnDashboard(userId) {
 
     if (messagesToUpdate.length > 0) {
       const messageIds = messagesToUpdate.map(msg => msg._id);
-      
+
       await Message.updateMany(
         { _id: { $in: messageIds } },
-        { 
-          status: deliveredStatus._id, 
-          updatedAt: new Date() 
+        {
+          status: deliveredStatus._id,
+          updatedAt: new Date()
         }
       );
 
@@ -430,7 +450,7 @@ async function updateMessagesToDeliveredOnDashboard(userId) {
 
       Object.entries(messagesByChatId).forEach(([chatId, messageIds]) => {
         messageIds.forEach(messageId => {
-          const chatDoc = messagesToUpdate.find(msg => 
+          const chatDoc = messagesToUpdate.find(msg =>
             msg.chat._id.toString() === chatId
           ).chat;
 
@@ -465,7 +485,7 @@ async function updateMessagesToDeliveredOnChatLeave(userId, chatId) {
   try {
     const deliveredStatus = await Status.findOne({ name: "delivered" });
     const sentStatus = await Status.findOne({ name: "sent" });
-    
+
     if (!deliveredStatus || !sentStatus) return;
 
     const messagesToUpdate = await Message.find({
@@ -476,17 +496,17 @@ async function updateMessagesToDeliveredOnChatLeave(userId, chatId) {
 
     if (messagesToUpdate.length > 0) {
       const messageIds = messagesToUpdate.map(msg => msg._id);
-      
+
       await Message.updateMany(
         { _id: { $in: messageIds } },
-        { 
-          status: deliveredStatus._id, 
-          updatedAt: new Date() 
+        {
+          status: deliveredStatus._id,
+          updatedAt: new Date()
         }
       );
 
       const chatDoc = await Chat.findById(chatId).populate("users", "_id");
-      
+
       messageIds.forEach(messageId => {
         io.to(chatId).emit("messageStatusUpdated", {
           messageId: messageId.toString(),
@@ -524,10 +544,10 @@ async function checkAndUpdateDeliveryStatus(io, chatUsers, senderId, chatId, mes
 
     for (const userId of otherUserIds) {
       const userRoom = io.sockets.adapter.rooms.get(userId);
-      
+
       if (userRoom && userRoom.size > 0) {
         let isUserInChatRoom = false;
-        
+
         for (const socketId of userRoom) {
           const userSocket = io.sockets.sockets.get(socketId);
           if (userSocket && userSocket.rooms.has(chatId)) {
@@ -535,18 +555,18 @@ async function checkAndUpdateDeliveryStatus(io, chatUsers, senderId, chatId, mes
             break;
           }
         }
-        
+
         if (!isUserInChatRoom) {
           shouldUpdateToDelivered = true;
           break;
         }
-      } 
+      }
     }
 
     if (shouldUpdateToDelivered) {
-      await Message.findByIdAndUpdate(messageId, { 
-        status: deliveredStatus._id, 
-        updatedAt: new Date() 
+      await Message.findByIdAndUpdate(messageId, {
+        status: deliveredStatus._id,
+        updatedAt: new Date()
       });
 
       io.to(chatId).emit("messageStatusUpdated", {

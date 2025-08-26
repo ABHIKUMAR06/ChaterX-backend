@@ -29,6 +29,14 @@ const MessageSchema = new mongoose.Schema(
       required: true,
       ref: "Status",
     },
+    isReply:{
+      type: Boolean,
+      default:false,
+    },
+    parentComment:{
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Message",
+    },
     content: {
       type: String,
       required: true,

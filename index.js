@@ -12,7 +12,7 @@ const registerChatSocket = require("./sockets/chatSocket");
 
 const app = express();
 const server = http.createServer(app);
-const PORT = process.env.PORT || 5000;
+const PORT = process.env.PORT
 
 const io = new Server(server, {
   cors: {
