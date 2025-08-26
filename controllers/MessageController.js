@@ -1,6 +1,4 @@
 const Message = require("../models/MessageModel");
-const Status = require("../models/StatusModel");
-const Chat = require("../models/ChatGroupModel")
 
 exports.getMessagesByChat = async (req, res) => {
   try {

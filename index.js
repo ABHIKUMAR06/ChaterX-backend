@@ -17,21 +17,21 @@ const PORT = process.env.PORT
 const io = new Server(server, {
   cors: {
     origin: [
-      process.env.CLIENT_URL, 
-      process.env.CLIENT_URL,   
-      process.env.CLIENT_URL 
+      process.env.CLIENT_URL,
+      process.env.CLIENT_URL,
+      process.env.CLIENT_URL
     ],
     methods: ["GET", "POST", "PUT", "DELETE"],
     credentials: true
   },
-  transports: ['websocket', 'polling']
+  transports: ['websocket']
 });
 
 app.use(cors({
   origin: [
-    "http://localhost:3000", 
+    "http://localhost:3000",
     "http://127.0.0.1:3000",
-    process.env.CLIENT_URL 
+    process.env.CLIENT_URL
   ],
   credentials: true
 }));
@@ -53,8 +53,8 @@ io.on("connection", (socket) => {
 });
 
 mongoose.connect(process.env.DB_STRING)
-    .then(() => console.log("Database connected"))
-    .catch((err) => console.log("Database connection error:", err.message));
+  .then(() => console.log("Database connected"))
+  .catch((err) => console.log("Database connection error:", err.message));
 
 server.listen(PORT, () => {
   console.log(` Server running on http://localhost:${PORT}`);
