@@ -3,7 +3,7 @@ const Message = require("../models/MessageModel");
 const Status = require("../models/StatusModel");
 const Chat = require("../models/ChatGroupModel");
 const { default: mongoose } = require("mongoose");
-const {updateMessagesToDeliveredOnDashboard,updateMessagesToDeliveredOnChatLeave,checkAndUpdateDeliveryStatus} =require("../utils/helper.js")
+const { updateMessagesToDeliveredOnDashboard, updateMessagesToDeliveredOnChatLeave, checkAndUpdateDeliveryStatus } = require("../utils/helper.js")
 const statusOrder = {
   sent: 1,
   delivered: 2,
@@ -267,10 +267,11 @@ const registerChatSocket = (io, socket) => {
         .populate("sender", "name email")
         .populate("status", "name")
         .populate("parentComment")
-        .populate({path:"parentComment",
-          populate:{
-            path:"sender",
-            select:"_id name email"
+        .populate({
+          path: "parentComment",
+          populate: {
+            path: "sender",
+            select: "_id name email"
           }
         })
         .populate({
@@ -279,9 +280,8 @@ const registerChatSocket = (io, socket) => {
             path: "users",
             select: "_id name email"
           }
-        });
-              console.log(JSON.stringify(populatedMessage));
-              
+        })
+
       io.to(chat).emit("newMessage", populatedMessage);
 
       chatDoc.users.forEach(user => {
@@ -316,8 +316,6 @@ const registerChatSocket = (io, socket) => {
       callback({ success: false, error: err.message });
     }
   });
-
-
   socket.on("fetchSentMessages", async ({ chatId }, callback) => {
     try {
       if (!socket.authenticated) {
