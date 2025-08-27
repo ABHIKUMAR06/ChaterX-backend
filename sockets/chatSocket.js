@@ -282,6 +282,7 @@ const registerChatSocket = (io, socket) => {
           }
         })
 
+
       io.to(chat).emit("newMessage", populatedMessage);
 
       chatDoc.users.forEach(user => {
@@ -316,6 +317,8 @@ const registerChatSocket = (io, socket) => {
       callback({ success: false, error: err.message });
     }
   });
+
+
   socket.on("fetchSentMessages", async ({ chatId }, callback) => {
     try {
       if (!socket.authenticated) {
